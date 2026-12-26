@@ -289,8 +289,8 @@
   <div class="modal">
     <h2>Вставить статистику баккара</h2>
     <textarea id="input" placeholder="Статистика Баккара:
-#N878. 7(6♦️A♦️) 🔰 7(A♦️6♥️)
-#N879. 0(Q♠️J♣️J♦️) - ✅7(6♦️A♥️)
+#N585. 7(K♦️5♦️2♥️) 🔰 7(4♦️10♠️3♠️)
+#N586. ✅9(10♦️K♦️9♠️) - 0(3♣️7♣️Q♦️)
 ..."></textarea>
     <button class="btn" onclick="addFromInput()">Анализировать</button>
     <button class="btn secondary" onclick="closePasteModal()">Отмена</button>
@@ -310,7 +310,7 @@
 </nav>
 
 <script>
-const KEY = 'baccara-tracker-v9';
+const KEY = 'baccara-tracker-v10';
 let state = load();
 let currentTab = 'today';
 let activeId = null;
@@ -378,27 +378,34 @@ function parseStats(text) {
   );
 }
 
-/* ---------- АЛГОРИТМ ---------- */
+/* ---------- АЛГОРИТМ С ТРОЙНОЙ ПРОВЕРКОЙ НИЧЬЕЙ ---------- */
 function analyze(games) {
-  // ВАЖНО: карта byN строится по ВСЕМ играм, включая ничьи
   const byN = new Map(games.map(g => [g.n, g]));
+
+  // Ничья = 🔰 / слово "ничья" / равный счёт
+  const isTie = x => {
+    if (!x) return false;
+    if (x.isTie) return true;
+    if (x.pScore !== null && x.bScore !== null && x.pScore === x.bScore) return true;
+    return false;
+  };
+
   const candidates = [];
   const rejected = [];
 
   for (const g of games) {
-    // Только 3/3 (независимо от того, кто выиграл)
     if (!(g.pCards.length === 3 && g.bCards.length === 3)) continue;
 
     let flag = null;
 
     // 1. Ничья в самой игре
-    if (g.isTie) flag = "ничья в самой игре";
+    if (isTie(g)) flag = "ничья в самой игре";
 
     // 2. Ничья у соседей ±1..±2
     if (!flag) {
       for (const d of [-2, -1, 1, 2]) {
         const x = byN.get(g.n + d);
-        if (x && x.isTie) { flag = `ничья в #${x.n}`; break; }
+        if (isTie(x)) { flag = `ничья в #${x.n}`; break; }
       }
     }
 
