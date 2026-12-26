@@ -271,10 +271,10 @@
   <div class="summary-card rules-list">
     <ol>
       <li><b>Кандидат</b> — игра, где у обоих ровно по <b>3 карты</b> (3/3).</li>
-      <li><b>Red flag</b> отбрасывает кандидата, если: ничья (🔰 или равный счёт) в самой игре; ничья у соседа на ±1..±2; расклад <b>2/3</b> (у игрока 2, у банкира 3) у соседа на ±1..±3.</li>
+      <li><b>Ничья (🔰 или равный счёт) строго игнорируется</b>: в самой игре и у соседей ±1..±2.</li>
+      <li><b>Расклад 2/3</b> у соседа на ±1..±3 — тоже red flag.</li>
       <li>Из оставшихся берём <b>первую карту игрока</b> и сдвигаем номер на <b>+1</b> → <code>N+1 → масть</code>.</li>
       <li>Если два кандидата идут подряд — оставляем только первого.</li>
-      <li>Отмечаем ✓ / ✕ вручную, считается точность по дням.</li>
     </ol>
   </div>
 </div>
@@ -289,8 +289,8 @@
   <div class="modal">
     <h2>Вставить статистику баккара</h2>
     <textarea id="input" placeholder="Статистика Баккара:
-#N836. 0(J♦️A♥️9♠️) - ✅1(2♣️8♣️A♥️)
-#N841. 4(9♦️5♦️K♦️) 🔰 4(Q♠️4♠️)
+#N878. 7(6♦️A♦️) 🔰 7(A♦️6♥️)
+#N879. 0(Q♠️J♣️J♦️) - ✅7(6♦️A♥️)
 ..."></textarea>
     <button class="btn" onclick="addFromInput()">Анализировать</button>
     <button class="btn secondary" onclick="closePasteModal()">Отмена</button>
@@ -310,7 +310,7 @@
 </nav>
 
 <script>
-const KEY = 'baccara-tracker-v7';
+const KEY = 'baccara-tracker-v9';
 let state = load();
 let currentTab = 'today';
 let activeId = null;
@@ -331,9 +331,7 @@ function parseCards(group) {
   const re = /(10|[2-9JQKA])([♠♥♦♣])/g;
   const cards = [];
   let m;
-  while ((m = re.exec(norm)) !== null) {
-    cards.push({ rank: m[1], suit: m[2] });
-  }
+  while ((m = re.exec(norm)) !== null) cards.push({ rank: m[1], suit: m[2] });
   return cards;
 }
 
@@ -354,28 +352,23 @@ function parseStats(text) {
       n: parseInt(mN[1], 10),
       pCards: [], bCards: [],
       pScore: null, bScore: null,
-      isTie: false,
-      raw: line
+      isTie: false
     };
 
-    // Скобки
     const groups = [...line.matchAll(/\(([^)]*)\)/g)].map(g => g[1]);
     if (groups[0]) cur.pCards = parseCards(groups[0]);
     if (groups[1]) cur.bCards = parseCards(groups[1]);
 
-    // Счёт игрока — число перед первой '(' (с возможным ✅)
     const pMatch = line.match(/(?:✅\s*)?(\d+)\s*\(/);
     if (pMatch) cur.pScore = parseInt(pMatch[1], 10);
 
-    // Счёт банкира — число после ')' и разделителя (-, –, —, 🔰)
     const bMatch = line.match(/\)\s*[-–—−🔰]\s*(?:✅\s*)?(\d+)\s*\(/);
     if (bMatch) cur.bScore = parseInt(bMatch[1], 10);
 
-    // Ничья: явный 🔰 или равные счета
+    // ЖЁСТКАЯ проверка ничьей
     if (line.includes('🔰')) cur.isTie = true;
-    if (cur.pScore !== null && cur.bScore !== null && cur.pScore === cur.bScore) {
-      cur.isTie = true;
-    }
+    if (/ничья|tie/i.test(line)) cur.isTie = true;
+    if (cur.pScore !== null && cur.bScore !== null && cur.pScore === cur.bScore) cur.isTie = true;
   }
   if (cur) games.push(cur);
 
@@ -385,22 +378,23 @@ function parseStats(text) {
   );
 }
 
-/* ---------- АЛГОРИТМ (как в исходнике) ---------- */
+/* ---------- АЛГОРИТМ ---------- */
 function analyze(games) {
+  // ВАЖНО: карта byN строится по ВСЕМ играм, включая ничьи
   const byN = new Map(games.map(g => [g.n, g]));
   const candidates = [];
   const rejected = [];
 
   for (const g of games) {
-    // Только игры 3/3
+    // Только 3/3 (независимо от того, кто выиграл)
     if (!(g.pCards.length === 3 && g.bCards.length === 3)) continue;
 
     let flag = null;
 
-    // Ничья в самой игре
+    // 1. Ничья в самой игре
     if (g.isTie) flag = "ничья в самой игре";
 
-    // Ничья у соседей ±1..±2
+    // 2. Ничья у соседей ±1..±2
     if (!flag) {
       for (const d of [-2, -1, 1, 2]) {
         const x = byN.get(g.n + d);
@@ -408,7 +402,7 @@ function analyze(games) {
       }
     }
 
-    // Сосед ±1..±3 с раскладом 2/3 (у игрока 2, у банкира 3)
+    // 3. Расклад 2/3 у соседей ±1..±3
     if (!flag) {
       for (const d of [-3, -2, -1, 1, 2, 3]) {
         const x = byN.get(g.n + d);
@@ -428,7 +422,6 @@ function analyze(games) {
     srcN: g.n
   }));
 
-  // Убираем соседние номера (оставляем первый в паре)
   const kept = [];
   for (const r of rows) {
     if (kept.length && r.n - kept[kept.length - 1].n === 1) continue;
@@ -455,45 +448,31 @@ function closePasteModal() { document.getElementById('pasteModal').classList.rem
 function addFromInput() {
   const text = document.getElementById('input').value;
   const games = parseStats(text);
-
-  if (!games.length) {
-    alert('Не удалось распознать статистику.');
-    return;
-  }
+  if (!games.length) { alert('Не удалось распознать статистику.'); return; }
 
   const { rows, rejected } = analyze(games);
-
   if (!rows.length) {
-    alert(`Распознано игр: ${games.length}, но кандидатов 3/3 без red flag нет.\nОтброшено: ${rejected.length}`);
+    alert(`Распознано игр: ${games.length}, кандидатов 3/3 без red flag нет.\nОтброшено: ${rejected.length}`);
     return;
   }
 
   const key = todayKey();
   if (!state[key]) state[key] = [];
   const existing = new Set(state[key].map(x => x.n));
-
   for (const r of rows) {
     if (!existing.has(r.n)) state[key].push({ n: r.n, suit: r.suit, status: null, srcN: r.srcN });
   }
-
   save();
   document.getElementById('input').value = '';
   closePasteModal();
-
   const firstUnmarked = state[key].findIndex(x => !x.status);
   if (firstUnmarked >= 0) activeId = { date: key, idx: firstUnmarked };
-
   document.getElementById('rejectedWrap').style.display = rejected.length ? 'block' : 'none';
   document.getElementById('rejectedBox').textContent = rejected.map(r => `#${r.n}: ${r.reason}`).join('\n') || '—';
-
   render();
 }
 
-function selectRow(date, idx) {
-  activeId = { date, idx };
-  if (navigator.vibrate) navigator.vibrate(10);
-  render();
-}
+function selectRow(date, idx) { activeId = { date, idx }; render(); }
 
 function markActive(status) {
   if (!activeId) return;
@@ -501,7 +480,6 @@ function markActive(status) {
   if (!state[date] || !state[date][idx]) { activeId = null; render(); return; }
   const item = state[date][idx];
   item.status = item.status === status ? null : status;
-  if (navigator.vibrate) navigator.vibrate(20);
   if (item.status) {
     const next = state[date].findIndex((x, i) => i > idx && !x.status);
     const firstUnmarked = state[date].findIndex(x => !x.status);
@@ -629,10 +607,7 @@ function attachSwipe(el, onDelete) {
 function renderHistory() {
   const box = document.getElementById('historyList');
   const dates = Object.keys(state).sort(dateCmpDesc);
-  if (!dates.length) {
-    box.innerHTML = '<div class="empty">Пока нет истории</div>';
-    return;
-  }
+  if (!dates.length) { box.innerHTML = '<div class="empty">Пока нет истории</div>'; return; }
   box.innerHTML = '';
   dates.forEach(date => {
     const items = state[date];
@@ -660,8 +635,7 @@ function renderHistory() {
       <div class="day-bar">
         <div class="seg-ok" style="width:${items.length ? ok/items.length*100 : 0}%"></div>
         <div class="seg-fail" style="width:${items.length ? fail/items.length*100 : 0}%"></div>
-      </div>
-    `;
+      </div>`;
     card.onclick = () => openDay(date);
     box.appendChild(card);
   });
@@ -680,16 +654,14 @@ function openDay(date) {
         <div class="list-count">${items.length} записей</div>
       </div>
       <div class="list" id="dayList"></div>
-    </div>
-  `;
+    </div>`;
   const ok = items.filter(i => i.status === 'ok').length;
   const fail = items.filter(i => i.status === 'fail').length;
   const none = items.length - ok - fail;
   document.getElementById('histTiles').innerHTML = `
     <div class="tile ok"><div class="t-label">✓ Зашло</div><div class="t-val">${ok}</div></div>
     <div class="tile fail"><div class="t-label">✕ Не зашло</div><div class="t-val">${fail}</div></div>
-    <div class="tile none"><div class="t-label">⬜ Не отмечено</div><div class="t-val">${none}</div></div>
-  `;
+    <div class="tile none"><div class="t-label">⬜ Не отмечено</div><div class="t-val">${none}</div></div>`;
   renderItemsInto('dayList', date, items);
 }
 
